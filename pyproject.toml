@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "reasonix-video-editor"
+version = "0.1.0"
+description = "Настольный видеоплеер и редактор на PySide6, VLC и FFmpeg"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "PySide6-Essentials>=6.8,<7",
+    "python-vlc>=3.0.20,<4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3,<10",
+    "pytest-cov>=6,<8",
+    "mypy>=1.14,<2",
+]
+
+[project.scripts]
+video-editor = "video_editor.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/video_editor"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = ["integration: тесты, использующие установленные FFmpeg и ffprobe"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+ignore_missing_imports = true
+
+[tool.coverage.run]
+source = ["video_editor"]
+branch = true

@@ -1,0 +1,207 @@
+"""Элементы управления режимом редактирования."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox,
+    QHBoxLayout, QLabel, QLineEdit, QListWidget, QPushButton, QSlider,
+    QSpinBox, QVBoxLayout, QWidget,
+)
+
+from video_editor.media import MediaInfo, format_time
+
+
+class EditorPanel(QWidget):
+    """Только элементы панели; решения и рендер остаются в MainWindow."""
+
+    trim_requested = Signal()
+    trim_reset_requested = Signal()
+    cut_requested = Signal()
+    speed_requested = Signal()
+    color_interval_requested = Signal()
+    color_all_requested = Signal()
+    color_reset_requested = Signal()
+    crop_requested = Signal()
+    crop_preset_requested = Signal()
+    crop_reset_requested = Signal()
+    rotate_requested = Signal()
+    reset_requested = Signal()
+    preview_requested = Signal()
+    save_requested = Signal()
+    overwrite_requested = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        root = QVBoxLayout(self)
+        self.enabled = QCheckBox("Включить режим редактирования")
+        root.addWidget(self.enabled)
+        self.editor = QGroupBox("Операции с исходным видео")
+        self.editor.setEnabled(False)
+        self.enabled.toggled.connect(self.editor.setEnabled)
+        layout = QVBoxLayout(self.editor)
+        note = QLabel("Интервалы указываются от начала исходника.\nФормат: ЧЧ:ММ:СС.мс")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.start = QLineEdit("00:00:00.000")
+        self.end = QLineEdit("00:00:00.000")
+        self.start.setObjectName("editStart")
+        self.end.setObjectName("editEnd")
+        self.start.setPlaceholderText("00:00:00.000")
+        self.end.setPlaceholderText("00:00:01.000")
+        interval = QFormLayout()
+        interval.addRow("Начало", self.start)
+        interval.addRow("Конец", self.end)
+        layout.addLayout(interval)
+        capture = QHBoxLayout()
+        self.capture_start = QPushButton("Начало ← позиция")
+        self.capture_end = QPushButton("Конец ← позиция")
+        capture.addWidget(self.capture_start)
+        capture.addWidget(self.capture_end)
+        layout.addLayout(capture)
+
+        montage = QGroupBox("Монтаж")
+        montage_layout = QVBoxLayout(montage)
+        self.trim_button = QPushButton("Обрезать края до интервала")
+        self.trim_reset_button = QPushButton("Сбросить только обрезку краёв")
+        self.cut_button = QPushButton("Вырезать интервал из середины")
+        montage_layout.addWidget(self.trim_button)
+        montage_layout.addWidget(self.cut_button)
+        montage_layout.addWidget(self.trim_reset_button)
+        speed_row = QHBoxLayout()
+        self.speed = QDoubleSpinBox()
+        self.speed.setRange(0.25, 16.0)
+        self.speed.setDecimals(2)
+        self.speed.setSingleStep(0.25)
+        self.speed.setValue(2.0)
+        self.speed.setSuffix("×")
+        self.speed_button = QPushButton("Применить скорость")
+        speed_row.addWidget(self.speed)
+        speed_row.addWidget(self.speed_button)
+        montage_layout.addLayout(speed_row)
+        layout.addWidget(montage)
+
+        color = QGroupBox("Цветокоррекция")
+        color_layout = QVBoxLayout(color)
+        self.brightness = self._slider(color_layout, "Яркость", -100, 100, 0, "%")
+        self.contrast = self._slider(color_layout, "Контраст", 0, 200, 100, "%")
+        self.saturation = self._slider(color_layout, "Насыщенность", 0, 300, 100, "%")
+        color_buttons = QHBoxLayout()
+        self.color_interval_button = QPushButton("На интервал")
+        self.color_all_button = QPushButton("На всё видео")
+        color_buttons.addWidget(self.color_interval_button)
+        color_buttons.addWidget(self.color_all_button)
+        color_layout.addLayout(color_buttons)
+        self.color_reset_button = QPushButton("Сбросить цвет")
+        color_layout.addWidget(self.color_reset_button)
+        layout.addWidget(color)
+
+        crop = QGroupBox("Кадрирование и поворот")
+        crop_form = QFormLayout(crop)
+        self.crop_preset = QComboBox()
+        self.crop_preset.addItem("Свободные размеры", None)
+        for title, ratio in (("16:9", (16, 9)), ("9:16", (9, 16)),
+                             ("1:1", (1, 1)), ("4:3", (4, 3)),
+                             ("3:4", (3, 4)), ("21:9", (21, 9))):
+            self.crop_preset.addItem(title, ratio)
+        self.crop_preset_button = QPushButton("Вписать пресет по центру")
+        crop_form.addRow(self.crop_preset, self.crop_preset_button)
+        self.crop_x = QSpinBox()
+        self.crop_y = QSpinBox()
+        self.crop_width = QSpinBox()
+        self.crop_height = QSpinBox()
+        for spin in (self.crop_x, self.crop_y):
+            spin.setRange(0, 100_000)
+        for spin in (self.crop_width, self.crop_height):
+            spin.setRange(2, 100_000)
+            spin.setSingleStep(2)
+        crop_form.addRow("X", self.crop_x)
+        crop_form.addRow("Y", self.crop_y)
+        crop_form.addRow("Ширина (чётная)", self.crop_width)
+        crop_form.addRow("Высота (чётная)", self.crop_height)
+        crop_buttons = QHBoxLayout()
+        self.crop_button = QPushButton("Применить кадрирование")
+        self.crop_reset_button = QPushButton("Весь кадр")
+        crop_buttons.addWidget(self.crop_button)
+        crop_buttons.addWidget(self.crop_reset_button)
+        crop_form.addRow(crop_buttons)
+        self.rotation = QComboBox()
+        for angle in (0, 90, 180, 270):
+            self.rotation.addItem(f"{angle}°", angle)
+        self.rotation.setCurrentIndex(0)
+        crop_form.addRow("Поворот", self.rotation)
+        layout.addWidget(crop)
+
+        self.operations = QListWidget()
+        self.operations.setMinimumHeight(110)
+        self.operations.setToolTip("Применённые операции; исходник пока не изменён")
+        layout.addWidget(QLabel("Применённые операции"))
+        layout.addWidget(self.operations)
+        self.summary = QLabel("Изменений нет")
+        self.summary.setWordWrap(True)
+        layout.addWidget(self.summary)
+        self.reset_button = QPushButton("Сбросить все изменения")
+        layout.addWidget(self.reset_button)
+        self.preview_scope = QComboBox()
+        self.preview_scope.addItem("Предпросмотр всего проекта", None)
+        self.preview_scope.addItem("Предпросмотр указанного интервала", "range")
+        self.preview_button = QPushButton("Создать предпросмотр")
+        self.save_button = QPushButton("Сохранить как MP4…")
+        self.overwrite_button = QPushButton("Перезаписать исходник…")
+        self.overwrite_button.setStyleSheet("color: #b03030")
+        layout.addWidget(self.preview_scope)
+        layout.addWidget(self.preview_button)
+        layout.addWidget(self.save_button)
+        layout.addWidget(self.overwrite_button)
+        root.addWidget(self.editor)
+        root.addStretch()
+
+        self.trim_button.clicked.connect(self.trim_requested)
+        self.trim_reset_button.clicked.connect(self.trim_reset_requested)
+        self.cut_button.clicked.connect(self.cut_requested)
+        self.speed_button.clicked.connect(self.speed_requested)
+        self.color_interval_button.clicked.connect(self.color_interval_requested)
+        self.color_all_button.clicked.connect(self.color_all_requested)
+        self.color_reset_button.clicked.connect(self.color_reset_requested)
+        self.crop_button.clicked.connect(self.crop_requested)
+        self.crop_preset_button.clicked.connect(self.crop_preset_requested)
+        self.crop_reset_button.clicked.connect(self.crop_reset_requested)
+        self.rotation.currentIndexChanged.connect(self.rotate_requested)
+        self.reset_button.clicked.connect(self.reset_requested)
+        self.preview_button.clicked.connect(self.preview_requested)
+        self.save_button.clicked.connect(self.save_requested)
+        self.overwrite_button.clicked.connect(self.overwrite_requested)
+
+    @staticmethod
+    def _slider(parent: QVBoxLayout, title: str, low: int, high: int,
+                value: int, suffix: str) -> QSlider:
+        row = QHBoxLayout()
+        label = QLabel(title)
+        slider = QSlider(Qt.Orientation.Horizontal)
+        slider.setRange(low, high)
+        slider.setValue(value)
+        number = QLabel(f"{value}{suffix}")
+        number.setMinimumWidth(48)
+        slider.valueChanged.connect(lambda v: number.setText(f"{v}{suffix}"))
+        row.addWidget(label)
+        row.addWidget(slider, 1)
+        row.addWidget(number)
+        parent.addLayout(row)
+        return slider
+
+    def set_media(self, media: MediaInfo | None) -> None:
+        self.editor.setEnabled(bool(media) and self.enabled.isChecked())
+        if not media:
+            self.enabled.setChecked(False)
+            return
+        self.end.setText(format_time(media.duration))
+        self.crop_x.setRange(0, media.width - 2)
+        self.crop_y.setRange(0, media.height - 2)
+        self.crop_width.setRange(2, media.width - media.width % 2)
+        self.crop_height.setRange(2, media.height - media.height % 2)
+        self.crop_width.setValue(media.width - media.width % 2)
+        self.crop_height.setValue(media.height - media.height % 2)
+
+    def set_busy(self, busy: bool, has_media: bool) -> None:
+        self.enabled.setEnabled(not busy and has_media)
+        self.editor.setEnabled(not busy and has_media and self.enabled.isChecked())
