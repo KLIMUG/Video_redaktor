@@ -52,11 +52,11 @@ def test_playback_controls_and_time(app, tmp_path, monkeypatch) -> None:
     try:
         assert window.open_file(media.path)
         assert player.loaded == [media.path]
-        assert window.duration_label.text() == "00:00:12.500"
+        assert window.duration_label.text() == "00:00:12"
         assert window.seek_slider.maximum() == 12_500
         player.position = 3.456
         player.time_changed.emit(3.456)
-        assert window.position_label.text() == "00:00:03.456"
+        assert window.position_label.text() == "00:00:03"
         assert window.seek_slider.value() == 3_456
         window.forward_button.click()
         assert player.position == 8.456
@@ -84,9 +84,15 @@ def test_finished_keeps_normal_play_button(app, tmp_path, monkeypatch) -> None:
         player.playing = False
         player.playback_changed.emit(False)
         player.finished.emit()
-        assert window.play_button.text() == "Воспроизвести"
+        assert window.play_button.text() == ""
+        play_image = window.play_button.icon().pixmap(18, 18).toImage()
+        assert not play_image.isNull()
         window.play_button.click()
-        assert window.play_button.text() == "Пауза"
+        assert window.play_button.text() == ""
+        pause_image = window.play_button.icon().pixmap(18, 18).toImage()
+        assert pause_image != play_image
+        window._playback_changed(False)
+        assert window.play_button.icon().pixmap(18, 18).toImage() == play_image
     finally:
         window.close()
 
@@ -195,7 +201,7 @@ def test_preview_range_loads_temporary_video_and_returns_to_source(
         assert not export
         assert window.previewing
         assert player.loaded == [source, preview_path]
-        assert window.duration_label.text() == "00:00:02.000"
+        assert window.duration_label.text() == "00:00:02"
         assert "Предпросмотр" in window.mode_label.text()
         assert window.return_source_button.isVisibleTo(window)
         assert window.project.trim_start_ms == 0

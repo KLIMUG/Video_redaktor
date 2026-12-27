@@ -7,12 +7,12 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, Callable
 
-from PySide6.QtCore import Qt, QTimer, Slot
+from PySide6.QtCore import QSize, Qt, QTimer, Slot
 from PySide6.QtGui import QAction, QCloseEvent, QImage, QKeySequence, QPaintEvent, QPainter
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel,
     QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
-    QScrollArea, QSlider, QSpinBox, QSplitter, QToolBar, QVBoxLayout, QWidget,
+    QScrollArea, QSlider, QSpinBox, QSplitter, QStyle, QToolBar, QVBoxLayout, QWidget,
 )
 
 from video_editor.editor_panel import EditorPanel
@@ -89,13 +89,19 @@ class MainWindow(QMainWindow):
         self.info_button = QPushButton("!")
         self.info_button.setObjectName("infoButton")
         self.info_button.setToolTip("Вся доступная информация о файле (I)")
-        self.info_button.setMaximumWidth(36)
+        self.info_button.setFixedWidth(36)
         self.info_button.setEnabled(False)
         self.back_button = QPushButton("−5 с")
-        self.play_button = QPushButton("Воспроизвести")
+        self.back_button.setFixedWidth(52)
+        self.back_button.setToolTip("Назад на 5 секунд (←)")
+        self.play_button = QPushButton()
+        self.play_button.setFixedWidth(52)
+        self.play_button.setToolTip("Воспроизведение / пауза (Пробел)")
         self.forward_button = QPushButton("+5 с")
-        self.position_label = QLabel("00:00:00.000")
-        self.duration_label = QLabel("00:00:00.000")
+        self.forward_button.setFixedWidth(52)
+        self.forward_button.setToolTip("Вперёд на 5 секунд (→)")
+        self.position_label = QLabel("00:00:00")
+        self.duration_label = QLabel("00:00:00")
         self.seek_slider = QSlider(Qt.Orientation.Horizontal)
         self.seek_slider.setRange(0, 0)
         self.seek_slider.sliderMoved.connect(self._seek_from_slider)
@@ -107,29 +113,35 @@ class MainWindow(QMainWindow):
             self.rate_combo.addItem(f"{rate:g}×", rate)
         self.rate_combo.setCurrentIndex(3)
         self.rate_combo.setToolTip("Скорость воспроизведения, не изменяет экспорт")
+        self.rate_combo.setFixedWidth(72)
         self.volume_slider = QSlider(Qt.Orientation.Horizontal)
         self.volume_slider.setRange(0, 150)
         self.volume_slider.setValue(100)
-        self.volume_slider.setMaximumWidth(120)
+        self.volume_slider.setFixedWidth(120)
         self.volume_label = QLabel("100%")
         self.mute_button = QPushButton("Без звука")
         self.mute_button.setCheckable(True)
         self._last_volume = 100
+        self._update_play_icon(False)
+        top_controls = QHBoxLayout()
+        for widget in (self.open_button, self.info_button):
+            top_controls.addWidget(widget)
+        top_controls.addStretch(1)
+        top_controls.addWidget(self.mute_button)
+        top_controls.addWidget(self.volume_slider)
+        top_controls.addWidget(self.volume_label)
         self.controls = QHBoxLayout()
-        for widget in (self.open_button, self.info_button, self.back_button,
-                       self.play_button, self.forward_button):
+        for widget in (self.back_button, self.play_button, self.forward_button):
             self.controls.addWidget(widget)
         self.controls.addWidget(self.position_label)
         self.controls.addWidget(self.seek_slider, 1)
         self.controls.addWidget(self.duration_label)
         self.controls.addWidget(QLabel("Скорость"))
         self.controls.addWidget(self.rate_combo)
-        self.controls.addWidget(self.mute_button)
-        self.controls.addWidget(self.volume_slider)
-        self.controls.addWidget(self.volume_label)
         player_widget = QWidget()
         player_layout = QVBoxLayout(player_widget)
         player_layout.setContentsMargins(8, 8, 8, 8)
+        player_layout.addLayout(top_controls)
         player_layout.addWidget(self.surface, 1)
         player_layout.addLayout(self.controls)
         self.mode_label = QLabel("Исходное видео")
@@ -353,7 +365,7 @@ class MainWindow(QMainWindow):
 
     def _update_duration_display(self, duration: float) -> None:
         self.seek_slider.setRange(0, max(0, round(duration * 1000)))
-        self.duration_label.setText(_display_time(duration))
+        self.duration_label.setText(_display_time(duration, milliseconds=False))
 
     def _update_mode(self) -> None:
         self.mode_label.setText("Предпросмотр изменений (временный файл)" if self.previewing else "Исходное видео")
@@ -364,14 +376,20 @@ class MainWindow(QMainWindow):
         self.return_source_button.setVisible(self.previewing)
 
     def _time_changed(self, seconds: float) -> None:
-        self.position_label.setText(_display_time(seconds))
+        self.position_label.setText(_display_time(seconds, milliseconds=False))
         if not self._scrubbing:
             self.seek_slider.blockSignals(True)
             self.seek_slider.setValue(round(seconds * 1000))
             self.seek_slider.blockSignals(False)
 
     def _playback_changed(self, playing: bool) -> None:
-        self.play_button.setText("Пауза" if playing else "Воспроизвести")
+        self._update_play_icon(playing)
+
+    def _update_play_icon(self, playing: bool) -> None:
+        icon = (QStyle.StandardPixmap.SP_MediaPause if playing
+                else QStyle.StandardPixmap.SP_MediaPlay)
+        self.play_button.setIcon(self.style().standardIcon(icon))
+        self.play_button.setIconSize(QSize(18, 18))
 
     def _player_error(self, message: str) -> None:
         self.statusBar().showMessage(message, 15_000)
@@ -385,7 +403,7 @@ class MainWindow(QMainWindow):
             self.player.skip(delta)
 
     def _seek_from_slider(self, value: int) -> None:
-        self.position_label.setText(_display_time(value / 1000))
+        self.position_label.setText(_display_time(value / 1000, milliseconds=False))
         if self.player:
             self.player.seek(value / 1000)
 
@@ -654,6 +672,6 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
 
-def _display_time(seconds: float) -> str:
+def _display_time(seconds: float, milliseconds: bool = True) -> str:
     from video_editor.media import format_time
-    return format_time(seconds)
+    return format_time(seconds, milliseconds=milliseconds)
